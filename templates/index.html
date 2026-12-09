@@ -180,14 +180,6 @@
                         <label class="bco-label" for="bco-file">Samplesheet (.tsv / .csv: SampleID, ForwardBarcode, ReverseBarcode)</label>
                         <input type="file" id="bco-file" class="form-control" accept=".tsv,.csv">
                     </div>
-                    <div>
-                        <label class="bco-label" for="bco-project">Project (length window)</label>
-                        <select id="bco-project" class="form-control">
-                            <option value="16S">16S (1200–1700 bp)</option>
-                            <option value="ITS">ITS (200–2000 bp)</option>
-                            <option value="none">No length filter</option>
-                        </select>
-                    </div>
                     <div class="bco-buttons">
                         <button class="bco-btn" onclick="uploadBcoSamplesheet()">Upload</button>
                         <button class="bco-btn bco-btn-secondary" id="bco-clear" style="display: none;" onclick="clearBcoSamplesheet()">Remove</button>
@@ -200,7 +192,7 @@
                         <canvas id="bcoChart"></canvas>
                     </div>
                 </div>
-                <p class="bco-note">Counts come from the passed FASTQ files MinKNOW writes (hourly batches), using the same matching rules as bco_demux: exact barcodes, first matching sample in samplesheet order, length filter on the insert. Primer trimming is not applied.</p>
+                <p class="bco-note">Counts come from the passed FASTQ files MinKNOW writes (hourly batches), using the same matching rules as bco_demux: exact barcodes in either orientation, first matching sample in samplesheet order. No length filter or primer trimming; per-sample FASTQ files are still made with bco_demux after the run.</p>
             </div>
         </div>
 

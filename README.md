@@ -24,7 +24,7 @@ A real-time web dashboard for local Oxford Nanopore MinKNOW instances. It shows 
 ## What's New
 
 ### v1.6.0
-- **BCO Demux tab:** Live per-sample read counts for F/R combinatorial barcodes, read from the run's passed FASTQ files. Matches `bco_demux.py` read for read (before primer trimming).
+- **BCO Demux tab:** Live per-sample read counts for F/R combinatorial barcodes, read from the run's passed FASTQ files. Shows how reads are distributed over the samples; the assignment matches `bco_demux.py` read for read.
 
 
 ### v1.5.7
@@ -43,23 +43,21 @@ See `Changelog.txt` for the full history.
 Live statistics for runs that use the BCO combinatorial barcodes (forward F1–F10 at one end, reverse R1–R12 at the other). Each sample is a unique F/R pair, so the same barcode appears in several samples and MinKNOW's barcoding cannot tell them apart.
 
 1. Open the **BCO Demux** tab while the run is going and select the flow cell position.
-2. Choose the project (16S: 1200–1700 bp, ITS: 200–2000 bp, or no length filter) and upload the samplesheet. This is the same `.tsv` or `.csv` file `bco_demux.py` uses, with the columns `SampleID`, `ForwardBarcode` and `ReverseBarcode`. Extra columns are ignored.
+2. Upload the samplesheet. This is the same `.tsv` or `.csv` file `bco_demux.py` uses, with the columns `SampleID`, `ForwardBarcode` and `ReverseBarcode`. Extra columns are ignored.
 3. The dashboard counts reads in each passed FASTQ file (`<run output>/fastq_pass`) once MinKNOW has finished writing it. Files are written in hourly batches, so the counts update about once an hour.
 
 Assignment follows `bco_demux.py` (cutadapt with `-e 0` and linked barcodes):
 - Barcodes must match exactly, in either read orientation.
 - When a read matches several samples, the first sample in the samplesheet wins.
-- The length window applies to the insert between the barcodes.
 
-Primer trimming and the `min_reads` threshold are not applied. Final per-sample numbers from `bco_demux.py` can therefore be slightly lower.
+The tab only shows how reads are distributed over the samples. There is no length filter, primer trimming or `min_reads` threshold, and no reads are written. Per-sample FASTQ files are still made with `bco_demux.py` after the run, from the merged hourly FASTQ files. Its final numbers are lower because of its length window and primer trimming.
 
 Besides per-sample reads, the tab shows:
 - **Other pairs:** reads with a valid F/R pair that is not in the samplesheet. This points to contamination or a samplesheet error.
 - **One end only:** reads where only one barcode was found, usually truncated reads.
 - **No barcode:** reads where no barcode was found.
-- **Outside length window:** reads whose insert falls outside the project's length window.
 
-The samplesheet is stored per run and can be replaced at any time; the counts update without re-reading files. Changing the project re-counts the files. The dashboard must run on the MinKNOW machine and be able to read the run's output folder.
+The samplesheet is stored per run and can be replaced at any time; the counts update without re-reading files. The dashboard must run on the MinKNOW machine and be able to read the run's output folder.
 
 ## Requirements
 

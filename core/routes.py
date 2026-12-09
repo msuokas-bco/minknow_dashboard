@@ -162,9 +162,6 @@ def bco_demux_samplesheet():
         bco_demux.clear_config(run_id)
         return jsonify({"success": True, "message": "Samplesheet removed."})
 
-    project = str(data.get("project", "16S"))
-    if project not in bco_demux.PROJECTS:
-        return jsonify({"success": False, "message": "Unknown project."}), 400
     content = data.get("content")
     filename = os.path.basename(str(data.get("filename", "")))
     if not isinstance(content, str):
@@ -173,7 +170,7 @@ def bco_demux_samplesheet():
         samples = bco_demux.parse_samplesheet(content, filename)
     except ValueError as e:
         return jsonify({"success": False, "message": str(e)}), 400
-    bco_demux.save_config(run_id, samples, filename, project)
+    bco_demux.save_config(run_id, samples, filename)
     return jsonify({"success": True, "message": f"Samplesheet with {len(samples)} samples saved for run {run_id}."})
 
 @bp.route("/api/start", methods=["POST"])

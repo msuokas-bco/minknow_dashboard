@@ -713,7 +713,6 @@ const statusBadge = document.getElementById('connection-status');
                 return;
             }
             clearBtn.style.display = '';
-            document.getElementById('bco-project').value = data.project;
             let msg = `Samplesheet: ${data.filename} (${data.samples.length} samples)`;
             if (!data.output_readable) msg += ' · output folder not readable by the dashboard';
             setBcoMessage(msg, !data.output_readable);
@@ -731,8 +730,7 @@ const statusBadge = document.getElementById('connection-status');
                 ['Assigned', data.assigned, pct(data.assigned)],
                 ['Other pairs', data.other_pairs, pct(data.other_pairs)],
                 ['One end only', data.one_end, pct(data.one_end)],
-                ['No barcode', data.no_barcode, pct(data.no_barcode)],
-                ['Outside length window', data.length_filtered, pct(data.length_filtered)]
+                ['No barcode', data.no_barcode, pct(data.no_barcode)]
             ].forEach(([label, n, p]) => {
                 const span = document.createElement('span');
                 span.append(label + ': ');
@@ -772,8 +770,7 @@ const statusBadge = document.getElementById('connection-status');
                 body: JSON.stringify({
                     position: bcoPosition(),
                     filename: file.name,
-                    content: content,
-                    project: document.getElementById('bco-project').value
+                    content: content
                 })
             }))
                 .then(r => r.json())
