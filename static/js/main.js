@@ -86,6 +86,13 @@
                 }
                 barcodeChart.update();
             }
+            if (typeof bcoChart !== 'undefined') {
+                const light = newTheme === 'light';
+                bcoChart.options.scales.x.grid.color = light ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.05)';
+                bcoChart.options.plugins.tooltip.backgroundColor = light ? 'rgba(255, 255, 255, 0.9)' : 'rgba(13, 22, 38, 0.9)';
+                bcoChart.options.plugins.tooltip.borderColor = light ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.1)';
+                bcoChart.update();
+            }
         }
 
         document.addEventListener('DOMContentLoaded', () => {
@@ -287,6 +294,55 @@
             }
         });
 
+        const bcoCtx = document.getElementById('bcoChart').getContext('2d');
+        const bcoChart = new Chart(bcoCtx, {
+            type: 'bar',
+            data: {
+                labels: [],
+                datasets: [{
+                    label: 'Reads',
+                    data: [],
+                    backgroundColor: 'rgba(16, 185, 129, 0.2)',
+                    borderColor: 'rgba(16, 185, 129, 0.8)',
+                    borderWidth: 1,
+                    borderRadius: 4
+                }]
+            },
+            options: {
+                indexAxis: 'y',
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    x: {
+                        beginAtZero: true,
+                        grid: { color: isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.05)', drawBorder: false },
+                        ticks: { callback: function(value) { return fmt.format(value); } }
+                    },
+                    y: {
+                        grid: { display: false, drawBorder: false },
+                        ticks: { autoSkip: false }
+                    }
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        backgroundColor: isLight ? 'rgba(255,255,255,0.95)' : 'rgba(20,20,20,0.95)',
+                        titleColor: '#10b981',
+                        padding: 10,
+                        borderColor: isLight ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.1)',
+                        borderWidth: 1,
+                        callbacks: {
+                            afterLabel: function(ctx) {
+                                const s = bcoSamples[ctx.dataIndex];
+                                return s ? `${s.fwd} / ${s.rev}` : '';
+                            }
+                        }
+                    }
+                },
+                animation: { duration: 500 }
+            }
+        });
+
         const pCtx = document.getElementById('poreScanChart').getContext('2d');
         const poreScanChart = new Chart(pCtx, {
             type: 'bar',
@@ -363,6 +419,7 @@
             if (tabBtn) tabBtn.classList.add('active');
             
             currentTab = tabId;
+            if (tabId === 'bco-demux') bcoLastFetch = 0;
             updateStats(); // Poll immediately on switch
         }
 
@@ -621,7 +678,139 @@ const statusBadge = document.getElementById('connection-status');
                 
         }
 
+        // ---- BCO dual-barcode demux (live) ----
+        const BCO_POLL_MS = 60000;
+        let bcoSamples = [];
+        let bcoLastFetch = 0;
+
+        function bcoPosition() {
+            const sel = document.getElementById('pos-select');
+            return sel ? sel.value : '';
+        }
+
+        function setBcoMessage(text, isError) {
+            const el = document.getElementById('bco-message');
+            el.textContent = text || '';
+            el.classList.toggle('error', !!isError);
+        }
+
+        function renderBco(data) {
+            const results = document.getElementById('bco-results');
+            const status = document.getElementById('bco-status');
+            const clearBtn = document.getElementById('bco-clear');
+            const downloadBtn = document.getElementById('bco-download');
+            downloadBtn.style.display = (data.success && data.has_samplesheet) ? '' : 'none';
+            if (!data.success) {
+                results.style.display = 'none';
+                clearBtn.style.display = 'none';
+                status.textContent = '';
+                setBcoMessage(data.message || 'BCO demux unavailable.', true);
+                return;
+            }
+            if (!data.has_samplesheet) {
+                results.style.display = 'none';
+                clearBtn.style.display = 'none';
+                status.textContent = `Run ${data.run_id}`;
+                setBcoMessage('Upload the samplesheet for this run to start counting.', false);
+                return;
+            }
+            clearBtn.style.display = '';
+            let msg = `Samplesheet: ${data.filename} (${data.samples.length} samples)`;
+            if (!data.output_readable) msg += ' · output folder not readable by the dashboard';
+            setBcoMessage(msg, !data.output_readable);
+
+            let st = `${data.files_done}/${data.files_total} FASTQ files counted`;
+            if (data.last_file_time) st += ` · latest ${formatDateTime(new Date(data.last_file_time * 1000))}`;
+            if (data.processing) st += ' · counting…';
+            status.textContent = st;
+
+            const summary = document.getElementById('bco-summary');
+            summary.replaceChildren();
+            const pct = n => data.total > 0 ? ` (${(100 * n / data.total).toFixed(1)}%)` : '';
+            [
+                ['Reads', data.total, ''],
+                ['Assigned', data.assigned, pct(data.assigned)],
+                ['Other pairs', data.other_pairs, pct(data.other_pairs)],
+                ['One end only', data.one_end, pct(data.one_end)],
+                ['No barcode', data.no_barcode, pct(data.no_barcode)]
+            ].forEach(([label, n, p]) => {
+                const span = document.createElement('span');
+                span.append(label + ': ');
+                const strong = document.createElement('strong');
+                strong.textContent = fmt.format(n || 0);
+                span.append(strong, p);
+                summary.append(span);
+            });
+
+            const pos = bcoPosition();
+            downloadBtn.href = '/api/bco_demux/summary.tsv' + (pos ? '?position=' + encodeURIComponent(pos) : '');
+            const fileState = document.getElementById('bco-file-state');
+            fileState.classList.toggle('error', !!data.summary_error);
+            if (data.summary_path) {
+                fileState.textContent = `Summary file written to the run folder: ${data.summary_path.split('/').pop()}`;
+            } else if (data.summary_error) {
+                fileState.textContent = `Summary file could not be written: ${data.summary_error}`;
+            } else if (data.run_finished) {
+                fileState.textContent = 'Run complete: the summary file is written once the last FASTQ files are counted.';
+            } else {
+                fileState.textContent = 'A summary file is written to the run folder when the run and basecalling are complete.';
+            }
+
+            bcoSamples = data.samples;
+            bcoChart.data.labels = data.samples.map(s => s.sample_id);
+            bcoChart.data.datasets[0].data = data.samples.map(s => s.reads);
+            document.getElementById('bco-chart-wrap').style.height = Math.max(300, data.samples.length * 22 + 60) + 'px';
+            bcoChart.resize();
+            bcoChart.update();
+            results.style.display = '';
+        }
+
+        function updateBcoDemux(force) {
+            if (!force && Date.now() - bcoLastFetch < BCO_POLL_MS) return;
+            bcoLastFetch = Date.now();
+            const pos = bcoPosition();
+            fetch('/api/bco_demux' + (pos ? '?position=' + encodeURIComponent(pos) : ''))
+                .then(r => r.json())
+                .then(renderBco)
+                .catch(err => setBcoMessage('Failed to load BCO demux stats: ' + err, true));
+        }
+
+        function uploadBcoSamplesheet() {
+            const input = document.getElementById('bco-file');
+            const file = input.files && input.files[0];
+            if (!file) { setBcoMessage('Choose a samplesheet file first.', true); return; }
+            if (file.size > 1024 * 1024) { setBcoMessage('Samplesheet is too large (max 1 MB).', true); return; }
+            file.text().then(content => fetch('/api/bco_demux/samplesheet', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    position: bcoPosition(),
+                    filename: file.name,
+                    content: content
+                })
+            }))
+                .then(r => r.json())
+                .then(res => {
+                    setBcoMessage(res.message, !res.success);
+                    if (res.success) { input.value = ''; updateBcoDemux(true); }
+                })
+                .catch(err => setBcoMessage('Upload failed: ' + err, true));
+        }
+
+        function clearBcoSamplesheet() {
+            if (!confirm('Remove the samplesheet and the counts for this run?')) return;
+            fetch('/api/bco_demux/samplesheet', {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ position: bcoPosition() })
+            })
+                .then(r => r.json())
+                .then(res => { setBcoMessage(res.message, !res.success); updateBcoDemux(true); })
+                .catch(err => setBcoMessage('Failed: ' + err, true));
+        }
+
         function updateStats() {
+            if (currentTab === 'bco-demux') updateBcoDemux(false);
             const targetPos = document.getElementById('pos-select') ? document.getElementById('pos-select').value : '';
             let url = '/api/stats?tab=' + currentTab;
             if (targetPos) {
@@ -873,6 +1062,7 @@ const statusBadge = document.getElementById('connection-status');
         }
 
         document.getElementById('pos-select').addEventListener('change', () => {
+            bcoLastFetch = 0;
             updateStats();
             fetchProtocolOptions();
         });

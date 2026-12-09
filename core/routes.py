@@ -2,7 +2,7 @@ import re
 import os
 import math
 import logging
-from flask import Blueprint, render_template, jsonify, request
+from flask import Blueprint, Response, render_template, jsonify, request
 from .auth import requires_auth
 from .minknow_client import (
     configure_minknow_certificates,
@@ -11,6 +11,7 @@ from .minknow_client import (
     get_sequencing_data
 )
 from minknow_api.tools import protocols
+from . import bco_demux
 
 bp = Blueprint('main', __name__)
 
@@ -117,6 +118,74 @@ def stats():
     tab = request.args.get('tab', 'main')
     target_pos = request.args.get('position', None)
     return jsonify(get_sequencing_data(tab, target_pos))
+
+def _current_run(position):
+    """Returns (run_id, output_path) of the position's current/last protocol run."""
+    configure_minknow_certificates()
+    manager = get_minknow_manager()
+    pos, err = get_target_position(manager, {"position": position} if position else None)
+    if err:
+        raise LookupError(err)
+    client = pos.connect()
+    run_info = client.protocol.get_run_info(_timeout=2.0)
+    run_id = getattr(run_info, 'run_id', '')
+    if not run_id:
+        raise LookupError("No protocol run found on this position.")
+    return run_id, getattr(run_info, 'output_path', '')
+
+@bp.route("/api/bco_demux", methods=["GET"])
+@requires_auth
+def bco_demux_status():
+    try:
+        run_id, output_path = _current_run(request.args.get('position'))
+        return jsonify({"success": True, **bco_demux.get_status(run_id, output_path)})
+    except LookupError as e:
+        return jsonify({"success": False, "message": str(e)})
+    except Exception as e:
+        logging.error(f"BCO demux status failed: {e}")
+        return jsonify({"success": False, "message": str(e)})
+
+@bp.route("/api/bco_demux/summary.tsv", methods=["GET"])
+@requires_auth
+def bco_demux_summary_download():
+    try:
+        run_id, output_path = _current_run(request.args.get('position'))
+        status = bco_demux.get_status(run_id, output_path)
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 404
+    if not status.get("has_samplesheet"):
+        return jsonify({"success": False, "message": "No samplesheet uploaded for this run."}), 404
+    safe_run = re.sub(r'[^A-Za-z0-9_-]', '_', run_id)[:64]
+    return Response(bco_demux.summary_tsv(status), mimetype="text/tab-separated-values",
+                    headers={"Content-Disposition": f'attachment; filename="bco_demux_summary_{safe_run}.tsv"'})
+
+@bp.route("/api/bco_demux/samplesheet", methods=["POST", "DELETE"])
+@requires_auth
+def bco_demux_samplesheet():
+    if not request.is_json:
+        return jsonify({"success": False, "message": "Invalid request format. JSON required."}), 400
+    if (request.content_length or 0) > 2 * bco_demux.MAX_SHEET_BYTES:
+        return jsonify({"success": False, "message": "Samplesheet is too large (max 1 MB)."}), 413
+    data = request.json or {}
+    try:
+        run_id, output_path = _current_run(data.get("position"))
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)})
+
+    if request.method == "DELETE":
+        bco_demux.clear_config(run_id)
+        return jsonify({"success": True, "message": "Samplesheet removed."})
+
+    content = data.get("content")
+    filename = os.path.basename(str(data.get("filename", "")))
+    if not isinstance(content, str):
+        return jsonify({"success": False, "message": "Samplesheet content missing."}), 400
+    try:
+        samples = bco_demux.parse_samplesheet(content, filename)
+    except ValueError as e:
+        return jsonify({"success": False, "message": str(e)}), 400
+    bco_demux.save_config(run_id, samples, filename, output_path)
+    return jsonify({"success": True, "message": f"Samplesheet with {len(samples)} samples saved for run {run_id}."})
 
 @bp.route("/api/start", methods=["POST"])
 @requires_auth
