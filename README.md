@@ -50,7 +50,7 @@ Assignment follows `bco_demux.py` (cutadapt with `-e 0` and linked barcodes):
 - Barcodes must match exactly, in either read orientation.
 - When a read matches several samples, the first sample in the samplesheet wins.
 
-The tab only shows how reads are distributed over the samples. There is no length filter, primer trimming or `min_reads` threshold, and no reads are written. Per-sample FASTQ files are still made with `bco_demux.py` after the run, from the merged hourly FASTQ files. Its final numbers are lower because of its length window and primer trimming.
+The tab only shows how reads are distributed over the samples. It adds no length filter of its own: MinKNOW's read filter already drops reads under 200 bp by default (shorter reads are kept only if the minimum read length is changed in MinKNOW). There is no primer trimming or `min_reads` threshold, and no reads are written. Per-sample FASTQ files are still made with `bco_demux.py` after the run, from the merged hourly FASTQ files. Its final numbers are lower because of its length window and primer trimming.
 
 Besides per-sample reads, the tab shows:
 - **Other pairs:** reads with a valid F/R pair that is not in the samplesheet. This points to contamination or a samplesheet error.
