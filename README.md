@@ -7,6 +7,7 @@ A real-time web dashboard for local Oxford Nanopore MinKNOW instances. It shows 
 - **Real-time Telemetry:** Run info, yield (bases and reads), temperature, read length (N50 and histogram), channel state, pore scans, Q-score distribution and barcode distribution. Data refreshes every 10 seconds while the tab is visible.
 - **Dynamic Quality Score Distribution:** Q-score histograms from Dorado with integer bucketing and the run's minimum Q-score threshold drawn on the chart.
 - **Barcode Distribution:** Shown automatically for barcoded runs, detected from the run's barcoding settings or from the kit name (NBD, RBK, 16S, PCB and MAB kits).
+- **BCO Dual-Barcode Demux (live):** Per-sample read counts for runs that use combinatorial F1–F10 / R1–R12 barcodes, which MinKNOW's own barcoding cannot resolve. Upload the samplesheet in the *BCO Demux* tab; the counts follow the same rules as `bco_demux.py`. See [BCO Demux tab](#bco-demux-tab).
 - **Flow Cell Check History:** Shows the pore count from the last flow cell check (Platform QC) for the inserted flow cell, with the date and age of the check. Results older than 24 hours are highlighted, so it's obvious when a run was started without a fresh pore scan.
 - **Multi-Device Support:** Supports PromethION P2 Solo and multi-MinION setups with a flow cell position selector.
 - **Run Metadata:** Experiment, sample, kit and basecaller configuration read directly from MinKNOW.
@@ -22,6 +23,10 @@ A real-time web dashboard for local Oxford Nanopore MinKNOW instances. It shows 
 
 ## What's New
 
+### v1.6.0
+- **BCO Demux tab:** Live per-sample read counts for F/R combinatorial barcodes, read from the run's passed FASTQ files. Matches `bco_demux.py` read for read (before primer trimming).
+
+
 ### v1.5.7
 - **Security:** The installer keeps `config.json` and the TLS private key readable only by the dashboard service (previously they became world-readable). Certificates are no longer shipped inside the package.
 - **TLS:** 10-year self-signed certificate that includes the machine's host name and IP address.
@@ -32,6 +37,29 @@ A real-time web dashboard for local Oxford Nanopore MinKNOW instances. It shows 
 - **UI:** Frosted glass header, theme toggle updates all charts, broader barcode kit detection.
 
 See `Changelog.txt` for the full history.
+
+## BCO Demux tab
+
+Live statistics for runs that use the BCO combinatorial barcodes (forward F1–F10 at one end, reverse R1–R12 at the other). Each sample is a unique F/R pair, so the same barcode appears in several samples and MinKNOW's barcoding cannot tell them apart.
+
+1. Open the **BCO Demux** tab while the run is going and select the flow cell position.
+2. Choose the project (16S: 1200–1700 bp, ITS: 200–2000 bp, or no length filter) and upload the samplesheet. This is the same `.tsv` or `.csv` file `bco_demux.py` uses, with the columns `SampleID`, `ForwardBarcode` and `ReverseBarcode`. Extra columns are ignored.
+3. The dashboard counts reads in each passed FASTQ file (`<run output>/fastq_pass`) once MinKNOW has finished writing it. Files are written in hourly batches, so the counts update about once an hour.
+
+Assignment follows `bco_demux.py` (cutadapt with `-e 0` and linked barcodes):
+- Barcodes must match exactly, in either read orientation.
+- When a read matches several samples, the first sample in the samplesheet wins.
+- The length window applies to the insert between the barcodes.
+
+Primer trimming and the `min_reads` threshold are not applied. Final per-sample numbers from `bco_demux.py` can therefore be slightly lower.
+
+Besides per-sample reads, the tab shows:
+- **Other pairs:** reads with a valid F/R pair that is not in the samplesheet. This points to contamination or a samplesheet error.
+- **One end only:** reads where only one barcode was found, usually truncated reads.
+- **No barcode:** reads where no barcode was found.
+- **Outside length window:** reads whose insert falls outside the project's length window.
+
+The samplesheet is stored per run and can be replaced at any time; the counts update without re-reading files. Changing the project re-counts the files. The dashboard must run on the MinKNOW machine and be able to read the run's output folder.
 
 ## Requirements
 

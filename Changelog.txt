@@ -1,5 +1,11 @@
 ## Changelog
 
+### v1.6.0 (BCO Live Demux)
+- **BCO Demux Tab:** New tab with live per-sample read counts for BCO combinatorial dual barcodes (F1–F10 × R1–R12), which MinKNOW's barcoding cannot resolve because single barcodes are shared between samples. A samplesheet (`SampleID`, `ForwardBarcode`, `ReverseBarcode`; same format as `bco_demux.py`) is uploaded per run, with a 16S / ITS / no length window.
+- **Same Rules as bco_demux:** Exact barcode matches in either orientation, first matching sample in samplesheet order, and length filter on the insert between the barcodes, as in cutadapt `-e 0` with linked barcodes. Verified against `bco_demux.py` on simulated data: identical counts for every sample.
+- **Background Counting:** Passed FASTQ files are counted once MinKNOW has finished writing them (unchanged for 2 minutes; incomplete gzip files are retried later). Results are stored per file in `state/cache.db`, and a lock file ensures only one gunicorn worker counts at a time. Changing the samplesheet does not re-read files.
+- **Diagnostics:** Reads with an F/R pair not in the samplesheet, reads with only one barcode, reads without barcodes and reads outside the length window are shown separately.
+
 ### v1.5.7 (Security & Reliability Fixes)
 - **Packaging Permissions:** The installer no longer runs recursive `chmod 755` over secrets. `config.json` is now `640 root:minknow` and the TLS private key is `600 minknow:minknow`; previously both became world-readable after install/upgrade. Certificates are no longer copied into the `.deb` from the build machine.
 - **TLS Certificate:** Self-signed certificate is now valid for 10 years, includes the host name and IP as subjectAltName, and is regenerated automatically on upgrade if expired. Added `openssl` to package dependencies.

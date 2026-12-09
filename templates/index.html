@@ -57,6 +57,7 @@
             <button class="tab-btn" data-tab="pore-scans" onclick="switchTab('pore-scans')">Pore Scans</button>
             <button class="tab-btn" data-tab="qscore" onclick="switchTab('qscore')">Q-Score</button>
             <button class="tab-btn" id="tab-btn-barcodes" data-tab="barcodes" style="display: none;" onclick="switchTab('barcodes')">Barcodes</button>
+            <button class="tab-btn" data-tab="bco-demux" onclick="switchTab('bco-demux')">BCO Demux</button>
             <button class="tab-btn" id="tab-btn-controls" data-tab="experimental" style="display: none;" onclick="switchTab('experimental')">Device Control ⚠️</button>
         </div>
 
@@ -165,6 +166,41 @@
                 <div class="chart-container" style="height: 400px;">
                     <canvas id="barcodeChart"></canvas>
                 </div>
+            </div>
+        </div>
+
+        <div id="tab-bco-demux" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">BCO Dual-Barcode Demux (live)</span>
+                    <span id="bco-status" class="bco-status"></span>
+                </div>
+                <div class="bco-sheet-row">
+                    <div>
+                        <label class="bco-label" for="bco-file">Samplesheet (.tsv / .csv: SampleID, ForwardBarcode, ReverseBarcode)</label>
+                        <input type="file" id="bco-file" class="form-control" accept=".tsv,.csv">
+                    </div>
+                    <div>
+                        <label class="bco-label" for="bco-project">Project (length window)</label>
+                        <select id="bco-project" class="form-control">
+                            <option value="16S">16S (1200–1700 bp)</option>
+                            <option value="ITS">ITS (200–2000 bp)</option>
+                            <option value="none">No length filter</option>
+                        </select>
+                    </div>
+                    <div class="bco-buttons">
+                        <button class="bco-btn" onclick="uploadBcoSamplesheet()">Upload</button>
+                        <button class="bco-btn bco-btn-secondary" id="bco-clear" style="display: none;" onclick="clearBcoSamplesheet()">Remove</button>
+                    </div>
+                </div>
+                <p id="bco-message" class="bco-message"></p>
+                <div id="bco-results" style="display: none;">
+                    <div id="bco-summary" class="bco-summary"></div>
+                    <div class="chart-container" id="bco-chart-wrap" style="height: 400px;">
+                        <canvas id="bcoChart"></canvas>
+                    </div>
+                </div>
+                <p class="bco-note">Counts come from the passed FASTQ files MinKNOW writes (hourly batches), using the same matching rules as bco_demux: exact barcodes, first matching sample in samplesheet order, length filter on the insert. Primer trimming is not applied.</p>
             </div>
         </div>
 
