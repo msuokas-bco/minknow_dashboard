@@ -182,12 +182,14 @@
                     </div>
                     <div class="bco-buttons">
                         <button class="bco-btn" onclick="uploadBcoSamplesheet()">Upload</button>
+                        <a class="bco-btn bco-btn-secondary" id="bco-download" style="display: none;" href="#">Download TSV</a>
                         <button class="bco-btn bco-btn-secondary" id="bco-clear" style="display: none;" onclick="clearBcoSamplesheet()">Remove</button>
                     </div>
                 </div>
                 <p id="bco-message" class="bco-message"></p>
                 <div id="bco-results" style="display: none;">
                     <div id="bco-summary" class="bco-summary"></div>
+                    <p id="bco-file-state" class="bco-message"></p>
                     <div class="chart-container" id="bco-chart-wrap" style="height: 400px;">
                         <canvas id="bcoChart"></canvas>
                     </div>

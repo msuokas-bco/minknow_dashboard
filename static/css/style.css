@@ -735,6 +735,7 @@
             transition: all 0.2s ease;
         }
         .bco-btn:hover { filter: brightness(1.1); }
+        a.bco-btn { text-decoration: none; display: inline-flex; align-items: center; }
         .bco-btn-secondary {
             background: transparent;
             color: var(--text-muted);

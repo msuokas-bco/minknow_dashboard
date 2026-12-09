@@ -57,7 +57,17 @@ Besides per-sample reads, the tab shows:
 - **One end only:** reads where only one barcode was found, usually truncated reads.
 - **No barcode:** reads where no barcode was found.
 
-The samplesheet is stored per run and can be replaced at any time; the counts update without re-reading files. The dashboard must run on the MinKNOW machine and be able to read the run's output folder.
+The samplesheet is stored per run and can be replaced at any time; the counts update without re-reading files. It works the same for runs started from MinKNOW or from the dashboard.
+
+**End-of-run summary file.** When MinKNOW has finished the run, including basecalling (signalled by its `final_summary_*.txt`), and every passed FASTQ file has been counted, the dashboard writes `bco_demux_summary_<same suffix as final_summary>.tsv` into the run folder, next to MinKNOW's own files. This happens in the background, also when nobody has the dashboard open. The file has these columns:
+
+| SampleID | ForwardBarcode | ReverseBarcode | Reads | Percent |
+|---|---|---|---|---|
+| sample rows, in samplesheet order | | | | |
+| `unassigned_other_pairs`, `unassigned_one_end`, `unassigned_no_barcode` | | | | |
+| `total_reads` | | | | |
+
+Percent is the share of all counted reads. Uploading a new samplesheet after the run rewrites the file. The same table can be downloaded at any time with **Download TSV** in the tab. If the run folder is not writable, the tab shows the error and the background check keeps retrying (runs up to 14 days old). The dashboard must run on the MinKNOW machine and be able to read the run's output folder.
 
 ## Requirements
 

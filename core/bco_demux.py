@@ -243,27 +243,41 @@ def _db():
     conn = sqlite3.connect(DB_PATH, timeout=15.0)
     conn.execute("CREATE TABLE IF NOT EXISTS bco_config (run_id TEXT PRIMARY KEY, samplesheet TEXT, filename TEXT, updated REAL)")
     conn.execute("CREATE TABLE IF NOT EXISTS bco_files (run_id TEXT, path TEXT, size INTEGER, mtime REAL, counts TEXT, PRIMARY KEY (run_id, path))")
+    # Columns added after the first version of the table
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(bco_config)")}
+    for col, decl in (("output_path", "TEXT"), ("summary_path", "TEXT"), ("summary_error", "TEXT")):
+        if col not in cols:
+            conn.execute(f"ALTER TABLE bco_config ADD COLUMN {col} {decl}")
     return conn
 
 
 def get_config(run_id):
     with _db() as conn:
-        row = conn.execute("SELECT samplesheet, filename FROM bco_config WHERE run_id=?", (run_id,)).fetchone()
+        row = conn.execute("SELECT samplesheet, filename, output_path, summary_path, summary_error FROM bco_config WHERE run_id=?",
+                           (run_id,)).fetchone()
     if not row:
         return None
-    return {"samples": json.loads(row[0]), "filename": row[1]}
+    return {"samples": json.loads(row[0]), "filename": row[1], "output_path": row[2],
+            "summary_path": row[3], "summary_error": row[4]}
 
 
-def save_config(run_id, samples, filename):
+def save_config(run_id, samples, filename, output_path):
+    """Store the samplesheet for a run. A summary already written is rewritten with the new sheet."""
     with _db() as conn:
-        conn.execute("INSERT OR REPLACE INTO bco_config (run_id, samplesheet, filename, updated) VALUES (?, ?, ?, ?)",
-                     (run_id, json.dumps(samples), filename, time.time()))
+        conn.execute("INSERT OR REPLACE INTO bco_config (run_id, samplesheet, filename, updated, output_path, summary_path, summary_error) "
+                     "VALUES (?, ?, ?, ?, ?, NULL, NULL)",
+                     (run_id, json.dumps(samples), filename, time.time(), output_path))
 
 
 def clear_config(run_id):
     with _db() as conn:
         conn.execute("DELETE FROM bco_config WHERE run_id=?", (run_id,))
         conn.execute("DELETE FROM bco_files WHERE run_id=?", (run_id,))
+
+
+def _set_summary_state(run_id, summary_path, error):
+    with _db() as conn:
+        conn.execute("UPDATE bco_config SET summary_path=?, summary_error=? WHERE run_id=?", (summary_path, error, run_id))
 
 
 def _load_file_rows(run_id):
@@ -281,6 +295,82 @@ def list_fastq_files(output_path):
     pattern = os.path.join(output_path, "fastq_pass", "**", "*.fastq*")
     return sorted(p for p in glob.glob(pattern, recursive=True)
                   if p.endswith((".fastq", ".fastq.gz")) and os.path.isfile(p))
+
+
+def find_final_summary(output_path):
+    """MinKNOW writes final_summary_*.txt when the run has ended and basecalling
+    and all output are complete."""
+    if not output_path:
+        return None
+    files = sorted(glob.glob(os.path.join(output_path, "final_summary_*.txt")))
+    return files[0] if files else None
+
+
+def _current_counts(run_id, output_path):
+    """(per-file counts in file order, files_total, all_counted)"""
+    rows = _load_file_rows(run_id)
+    files = list_fastq_files(output_path)
+    counts, all_counted = [], True
+    for p in files:
+        row = rows.get(p)
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        if row and row[0] == st.st_size and row[1] == st.st_mtime:
+            counts.append(json.loads(row[2]))
+        else:
+            all_counted = False
+            if row:
+                counts.append(json.loads(row[2]))
+    return counts, len(files), all_counted
+
+
+def summary_tsv(result):
+    """Per-sample read distribution as TSV (the end-of-run summary file format)."""
+    total = result.get("total", 0)
+
+    def pct(n):
+        return f"{100.0 * n / total:.2f}" if total else "0.00"
+
+    lines = ["SampleID\tForwardBarcode\tReverseBarcode\tReads\tPercent"]
+    for s in result["samples"]:
+        lines.append(f"{s['sample_id']}\t{s['fwd']}\t{s['rev']}\t{s['reads']}\t{pct(s['reads'])}")
+    for label, key in (("unassigned_other_pairs", "other_pairs"),
+                       ("unassigned_one_end", "one_end"),
+                       ("unassigned_no_barcode", "no_barcode")):
+        lines.append(f"{label}\t\t\t{result.get(key, 0)}\t{pct(result.get(key, 0))}")
+    lines.append(f"total_reads\t\t\t{total}\t{'100.00' if total else '0.00'}")
+    return "\n".join(lines) + "\n"
+
+
+def _write_summary_if_finished(run_id, output_path, cfg):
+    """Write bco_demux_summary_<suffix>.tsv next to MinKNOW's final_summary once
+    the run is complete and every passed FASTQ file has been counted."""
+    final = find_final_summary(output_path)
+    if not final or cfg.get("summary_path"):
+        return
+    counts, _, all_counted = _current_counts(run_id, output_path)
+    if not all_counted:
+        return
+    suffix = os.path.basename(final)[len("final_summary_"):-len(".txt")]
+    target = os.path.join(output_path, f"bco_demux_summary_{suffix}.tsv")
+    tmp = os.path.join(output_path, f".bco_demux_summary_{suffix}.tsv.tmp")
+    try:
+        with open(tmp, "w") as fh:
+            fh.write(summary_tsv(summarize(counts, cfg["samples"])))
+        os.replace(tmp, target)
+        _set_summary_state(run_id, target, None)
+        logging.info(f"BCO demux: wrote {target}")
+    except OSError as e:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        # Retried on every background check; log only when the error changes
+        if cfg.get("summary_error") != str(e):
+            logging.error(f"BCO demux: could not write summary for run {run_id}: {e}")
+        _set_summary_state(run_id, None, str(e))
 
 
 _threads = {}
@@ -318,6 +408,9 @@ def _process_run(run_id, output_path):
                 conn.execute("INSERT OR REPLACE INTO bco_files (run_id, path, size, mtime, counts) VALUES (?, ?, ?, ?, ?)",
                              (run_id, path, st.st_size, st.st_mtime, json.dumps(counts)))
             logging.info(f"BCO demux: counted {counts['total']} reads in {os.path.basename(path)} (pid {os.getpid()})")
+        cfg = get_config(run_id)
+        if cfg:
+            _write_summary_if_finished(run_id, output_path, cfg)
     except Exception as e:
         logging.error(f"BCO demux processing failed for run {run_id}: {e}")
     finally:
@@ -340,23 +433,64 @@ def ensure_processing(run_id, output_path):
         return True
 
 
+# Runs whose summary is still pending are checked this often, for this long
+BACKGROUND_INTERVAL_SECONDS = 300
+BACKGROUND_MAX_AGE_DAYS = 14
+_background_started = False
+
+
+def _pending_runs():
+    cutoff = time.time() - BACKGROUND_MAX_AGE_DAYS * 86400
+    with _db() as conn:
+        return conn.execute("SELECT run_id, output_path FROM bco_config WHERE summary_path IS NULL "
+                            "AND output_path IS NOT NULL AND output_path != '' AND updated > ?", (cutoff,)).fetchall()
+
+
+def _background_loop():
+    while True:
+        try:
+            for run_id, output_path in _pending_runs():
+                if os.path.isdir(output_path):
+                    ensure_processing(run_id, output_path)
+        except Exception as e:
+            logging.error(f"BCO demux background check failed: {e}")
+        time.sleep(BACKGROUND_INTERVAL_SECONDS)
+
+
+def start_background_loop():
+    """Keep counting runs with a samplesheet even when nobody has the tab open,
+    so the end-of-run summary gets written. One thread per worker process;
+    the file lock keeps workers from counting at the same time."""
+    global _background_started
+    with _threads_lock:
+        if _background_started:
+            return
+        _background_started = True
+    threading.Thread(target=_background_loop, daemon=True, name="bco-demux-background").start()
+
+
 def get_status(run_id, output_path):
     """Everything the BCO Demux tab shows for one run."""
     cfg = get_config(run_id)
     result = {"run_id": run_id, "has_samplesheet": bool(cfg), "output_path": output_path}
     if not cfg:
         return result
+    if output_path and cfg.get("output_path") != output_path:
+        with _db() as conn:
+            conn.execute("UPDATE bco_config SET output_path=? WHERE run_id=?", (output_path, run_id))
     processing = ensure_processing(run_id, output_path)
     rows = _load_file_rows(run_id)
-    files = list_fastq_files(output_path)
-    file_counts = [json.loads(rows[p][2]) for p in files if p in rows]
-    result.update(summarize(file_counts, cfg["samples"]))
+    counts, files_total, _ = _current_counts(run_id, output_path)
+    result.update(summarize(counts, cfg["samples"]))
     result.update({
         "filename": cfg["filename"],
-        "files_done": len(file_counts),
-        "files_total": len(files),
+        "files_done": len(counts),
+        "files_total": files_total,
         "processing": processing,
-        "last_file_time": max((rows[p][1] for p in files if p in rows), default=None),
+        "last_file_time": max((r[1] for r in rows.values()), default=None),
         "output_readable": bool(output_path) and os.access(output_path, os.R_OK),
+        "run_finished": bool(find_final_summary(output_path)),
+        "summary_path": cfg.get("summary_path"),
+        "summary_error": cfg.get("summary_error"),
     })
     return result

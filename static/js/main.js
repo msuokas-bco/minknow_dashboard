@@ -698,6 +698,8 @@ const statusBadge = document.getElementById('connection-status');
             const results = document.getElementById('bco-results');
             const status = document.getElementById('bco-status');
             const clearBtn = document.getElementById('bco-clear');
+            const downloadBtn = document.getElementById('bco-download');
+            downloadBtn.style.display = (data.success && data.has_samplesheet) ? '' : 'none';
             if (!data.success) {
                 results.style.display = 'none';
                 clearBtn.style.display = 'none';
@@ -739,6 +741,20 @@ const statusBadge = document.getElementById('connection-status');
                 span.append(strong, p);
                 summary.append(span);
             });
+
+            const pos = bcoPosition();
+            downloadBtn.href = '/api/bco_demux/summary.tsv' + (pos ? '?position=' + encodeURIComponent(pos) : '');
+            const fileState = document.getElementById('bco-file-state');
+            fileState.classList.toggle('error', !!data.summary_error);
+            if (data.summary_path) {
+                fileState.textContent = `Summary file written to the run folder: ${data.summary_path.split('/').pop()}`;
+            } else if (data.summary_error) {
+                fileState.textContent = `Summary file could not be written: ${data.summary_error}`;
+            } else if (data.run_finished) {
+                fileState.textContent = 'Run complete: the summary file is written once the last FASTQ files are counted.';
+            } else {
+                fileState.textContent = 'A summary file is written to the run folder when the run and basecalling are complete.';
+            }
 
             bcoSamples = data.samples;
             bcoChart.data.labels = data.samples.map(s => s.sample_id);

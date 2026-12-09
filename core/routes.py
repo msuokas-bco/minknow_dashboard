@@ -2,7 +2,7 @@ import re
 import os
 import math
 import logging
-from flask import Blueprint, render_template, jsonify, request
+from flask import Blueprint, Response, render_template, jsonify, request
 from .auth import requires_auth
 from .minknow_client import (
     configure_minknow_certificates,
@@ -145,6 +145,20 @@ def bco_demux_status():
         logging.error(f"BCO demux status failed: {e}")
         return jsonify({"success": False, "message": str(e)})
 
+@bp.route("/api/bco_demux/summary.tsv", methods=["GET"])
+@requires_auth
+def bco_demux_summary_download():
+    try:
+        run_id, output_path = _current_run(request.args.get('position'))
+        status = bco_demux.get_status(run_id, output_path)
+    except Exception as e:
+        return jsonify({"success": False, "message": str(e)}), 404
+    if not status.get("has_samplesheet"):
+        return jsonify({"success": False, "message": "No samplesheet uploaded for this run."}), 404
+    safe_run = re.sub(r'[^A-Za-z0-9_-]', '_', run_id)[:64]
+    return Response(bco_demux.summary_tsv(status), mimetype="text/tab-separated-values",
+                    headers={"Content-Disposition": f'attachment; filename="bco_demux_summary_{safe_run}.tsv"'})
+
 @bp.route("/api/bco_demux/samplesheet", methods=["POST", "DELETE"])
 @requires_auth
 def bco_demux_samplesheet():
@@ -154,7 +168,7 @@ def bco_demux_samplesheet():
         return jsonify({"success": False, "message": "Samplesheet is too large (max 1 MB)."}), 413
     data = request.json or {}
     try:
-        run_id, _ = _current_run(data.get("position"))
+        run_id, output_path = _current_run(data.get("position"))
     except Exception as e:
         return jsonify({"success": False, "message": str(e)})
 
@@ -170,7 +184,7 @@ def bco_demux_samplesheet():
         samples = bco_demux.parse_samplesheet(content, filename)
     except ValueError as e:
         return jsonify({"success": False, "message": str(e)}), 400
-    bco_demux.save_config(run_id, samples, filename)
+    bco_demux.save_config(run_id, samples, filename, output_path)
     return jsonify({"success": True, "message": f"Samplesheet with {len(samples)} samples saved for run {run_id}."})
 
 @bp.route("/api/start", methods=["POST"])
